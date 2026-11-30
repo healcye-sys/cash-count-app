@@ -74,7 +74,7 @@ export default function App() {
       return <PeopleScreen roster={roster} headcount={headcount} setHeadcount={setHeadcount} picked={picked} setPicked={setPicked}
         onBack={() => setScreen('input')} onNext={goAssign} onRoster={() => setScreen('roster')} />;
     case 'assign':
-      return <AssignScreen counts={counts} team={team} interns={interns} settings={settings} setSettings={(x) => { setSettings(x); setOwners({}); }} mode={mode} setMode={setMode}
+      return <AssignScreen counts={counts} team={team} interns={interns} settings={settings} mode={mode} setMode={setMode}
         k1Bags={k1Bags} setK1Bags={(k) => { setK1Bags(k); setOwners({}); }}
         k5Bags={k5Bags} setK5Bags={(k) => { setK5Bags(k); setK1Bags(suggestK1Bags(counts, team.length, interns, settings, k)); setOwners({}); }} owners={owners} setOwners={setOwners}
         onBack={() => setScreen('people')} onBags={finishBags} onEven={finishEven} />;
@@ -239,8 +239,8 @@ function PeopleScreen({ roster, headcount, setHeadcount, picked, setPicked, onBa
 
 /* ---------- 3. 주머니 연결 ---------- */
 
-function AssignScreen({ counts, team, interns, settings, setSettings, mode, setMode, k1Bags, setK1Bags, k5Bags, setK5Bags, owners, setOwners, onBack, onBags, onEven }: {
-  counts: Counts; team: Person[]; interns: number; settings: Settings; setSettings: (s: Settings) => void; mode: Mode; setMode: (m: Mode) => void;
+function AssignScreen({ counts, team, interns, settings, mode, setMode, k1Bags, setK1Bags, k5Bags, setK5Bags, owners, setOwners, onBack, onBags, onEven }: {
+  counts: Counts; team: Person[]; interns: number; settings: Settings; mode: Mode; setMode: (m: Mode) => void;
   k1Bags: number; setK1Bags: (k: number) => void; k5Bags: number; setK5Bags: (k: number) => void; owners: Record<string, string>; setOwners: (o: Record<string, string>) => void;
   onBack: () => void; onBags: (bags: Bag[]) => void; onEven: () => void;
 }) {
@@ -302,15 +302,6 @@ function AssignScreen({ counts, team, interns, settings, setSettings, mode, setM
         </>
       ) : (
         <>
-          {interns > 0 && (
-            <div className="k1-ctl intern-ctl">
-              <span>인턴은 5만원만 통째로<small>{settings.internFull ? '덜 받지 않아요. 섞인 몫은 두 사람이 나눠요' : `5만·1만 섞어서 ${settings.internLess}개 적게`}</small></span>
-              <button className={`toggle blue ${settings.internFull ? 'on' : ''}`} aria-pressed={settings.internFull}
-                onClick={() => setSettings({ ...settings, internFull: !settings.internFull })}>
-                <span className="knob" />{settings.internFull ? '켬' : '끔'}
-              </button>
-            </div>
-          )}
           {counts.k5 > 0 && (
             <div className="k1-ctl">
               <span>5천원 맡을 사람</span>
