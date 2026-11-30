@@ -9,6 +9,7 @@ export type Counts = Record<Denom, number>;
 
 export interface Settings {
   internLess: number; // 인턴은 다른 사람보다 몇 개 적게 (기본 3)
+  internFull: boolean; // 켜면(기본 끔) 인턴은 5만원만 통째로, 덜 받지 않음. 대신 5만·1만 섞인 몫은 두 사람이 나눔 (2026-11-30)
   fiveKThreshold: number; // 기본 10. 1인당 5천원이 이 개수 이상이면 fiveKLessLarge, 적으면 fiveKLessSmall. 전체가 이 개수를 넘으면 기본 두 명이 나눔
   fiveKLessSmall: number; // 1인당 5천원이 기준보다 적을 때 담당자 감소량 (기본 5)
   fiveKLessLarge: number; // 1인당 5천원이 기준 이상일 때 담당자 감소량 (기본 10)
@@ -18,6 +19,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   internLess: 3,
+  internFull: false,
   fiveKThreshold: 10,
   fiveKLessSmall: 5,
   fiveKLessLarge: 10,
@@ -89,7 +91,7 @@ function buildSpecs(counts: Counts, people: number, interns: number, k1Bags: num
   // 인턴 주머니는 5만·1만 주머니 뒤에 둔다 (권종이 섞이는 경계가 인턴 쪽에 덜 오도록 아래에서 순서를 정함)
   const big: Spec[] = [];
   for (let i = 0; i < bigN - internN; i++) big.push({ kind: 'big', less: 0 });
-  for (let i = 0; i < internN; i++) big.push({ kind: 'intern', less: s.internLess });
+  for (let i = 0; i < internN; i++) big.push({ kind: 'intern', less: s.internFull ? 0 : s.internLess });
   return [...big, ...specs];
 }
 
@@ -156,6 +158,15 @@ export function planBags(counts: Counts, people: number, interns: number, k1Bags
     items[i].k1 += take; pool.k1 -= take;
   });
 
+  // 인턴은 5만원만 통째로 (켜져 있을 때): 5만원을 먼저 정원만큼
+  const internIdx = specs.map((sp, i) => (sp.kind === 'intern' ? i : -1)).filter((i) => i >= 0);
+  if (s.internFull) {
+    for (const i of internIdx) {
+      const take = Math.min(pool.m50, room(i));
+      if (take > 0) { items[i].m50 += take; pool.m50 -= take; }
+    }
+  }
+
   // 5천원 주머니가 둘이면 조장·부조장 몫: 하나는 5만원으로, 다른 하나는 1만원으로 먼저 채운다.
   // (각자 맡은 권종을 마무리해야 해서 둘이 같은 구성을 받으면 안 됨, 2026-11-30 규칙)
   if (k5Idx.length === 2) {
@@ -178,6 +189,20 @@ export function planBags(counts: Counts, people: number, interns: number, k1Bags
       if (pool[d] <= 0) break;
       const take = Math.min(pool[d], room(i));
       if (take > 0) { items[i][d] += take; pool[d] -= take; }
+    }
+  }
+
+  // 인턴이 5만원만 맡는 날: 5만·1만 섞인 몫을 한 사람이 떠안지 않게, 섞인 주머니와 1만원만 든 주머니를 둘 다 고르게 섞는다
+  if (s.internFull && internIdx.length > 0) {
+    const bigIdx = specs.map((sp, i) => (sp.kind === 'big' ? i : -1)).filter((i) => i >= 0);
+    const mixed = bigIdx.find((i) => items[i].m50 > 0 && items[i].m10 > 0);
+    const pure10 = bigIdx.find((i) => items[i].m50 === 0 && items[i].m10 > 0 && i !== mixed);
+    if (mixed !== undefined && pure10 !== undefined) {
+      const m50 = items[mixed].m50 + items[pure10].m50;
+      const a = Math.ceil(m50 / 2);
+      const tA = sumCounts(items[mixed]); const tB = sumCounts(items[pure10]);
+      items[mixed] = { ...items[mixed], m50: a, m10: tA - a - items[mixed].k5 - items[mixed].k1 };
+      items[pure10] = { ...items[pure10], m50: m50 - a, m10: tB - (m50 - a) - items[pure10].k5 - items[pure10].k1 };
     }
   }
 

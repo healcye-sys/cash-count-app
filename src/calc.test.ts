@@ -145,3 +145,16 @@ describe('5천원 감소량: 1인당 개수 기준 (2026-11-30)', () => {
     expect(fiveKLess(8, 1, S)).toBe(5);
   });
 });
+
+describe('인턴은 5만원만 통째로 (스위치, 2026-11-30)', () => {
+  it('8명, 인턴 1: 인턴 5만 49, 섞인 몫은 두 사람이 나눔', () => {
+    const s = { ...S, internFull: true };
+    const counts = c(117, 148, 12, 95);
+    const p = planBags(counts, 8, 1, suggestK1Bags(counts, 8, 1, s), s);
+    expect(p.base).toBe(49);
+    expect(p.bags.find((b) => b.kind === 'intern')!.items).toEqual(c(49, 0, 0, 0));
+    const big = p.bags.filter((b) => b.kind === 'big');
+    expect(big.map((b) => b.items)).toEqual([c(15, 34, 0, 0), c(14, 35, 0, 0)]);
+    expect(denomSum(p.bags.map((b) => b.items))).toEqual(counts);
+  });
+});
