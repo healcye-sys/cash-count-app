@@ -2,15 +2,21 @@ import { Counts, DEFAULT_SETTINGS, Settings } from './calc';
 
 // 모든 데이터는 이 폰의 브라우저 안에만 저장된다 (서버 없음).
 
+/** 조장·부조장 (2026-11-30 추가). 없으면 일반 */
+export type Role = 'leader' | 'sub';
+export const ROLE_LABEL: Record<Role, string> = { leader: '조장', sub: '부조장' };
+
 export interface Person {
   id: string;
   name: string;
   intern: boolean;
+  role?: Role;
 }
 
 export interface ResultRow {
   name: string;
   intern: boolean;
+  role?: Role;
   items: Counts;
 }
 

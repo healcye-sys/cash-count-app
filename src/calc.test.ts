@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adjust, Counts, DEFAULT_SETTINGS as S, DENOMS, planBags, planEven, suggestK1Bags, sumCounts } from './calc';
+import { adjust, Counts, fiveKLess, DEFAULT_SETTINGS as S, DENOMS, planBags, planEven, suggestK1Bags, sumCounts } from './calc';
 // 사례 2·3은 "1천원 담당은 1천원만" 설정을 켠 경우의 결과 (기본값은 2026-11-18부터 끔)
 const ONLY = { ...S, oneKOnly: true };
 
@@ -8,11 +8,11 @@ const totals = (p: ReturnType<typeof planBags>) => p.bags.map((b) => b.total).so
 const denomSum = (rows: Counts[]) => Object.fromEntries(DENOMS.map((d) => [d, rows.reduce((a, r) => a + r[d], 0)]));
 
 describe('실제 사례 (요구사항/실제-사례.md)', () => {
-  it('사례 1: 294개, 6명, 5천원 16개 → 52·52·52·52·43·43', () => {
+  it('사례 1 (11/30 규칙: 1인당 8개라 5개 적게): 294개, 6명, 5천원 16개 → 51·51·50·50·46·46', () => {
     const counts = c(200, 78, 16, 0);
     const p = planBags(counts, 6, 0, suggestK1Bags(counts, 6, 0, S), S);
-    expect(p.base).toBe(52);
-    expect(totals(p)).toEqual([52, 52, 52, 52, 43, 43]);
+    expect(p.base).toBe(50);
+    expect(totals(p)).toEqual([51, 51, 50, 50, 46, 46]);
     expect(p.bags.filter((b) => b.kind === 'k5').map((b) => b.items.k5)).toEqual([8, 8]);
     expect(denomSum(p.bags.map((b) => b.items))).toEqual(counts);
   });
@@ -49,31 +49,31 @@ describe('실제 사례 (요구사항/실제-사례.md)', () => {
     expect(rows.every((r) => r.k1 >= 9 && r.k1 <= 10)).toBe(true);
   });
 
-  it('사례 3: 7명, 인턴 1, 1천원 33개는 한 명이 1천원만 → 47·47·47·44·37·37·33', () => {
+  it('사례 3 (11/30 규칙: 5천 1인당 7개라 5개 적게): 7명, 인턴 1, 1천원 33개는 한 명이 1천원만 → 45·45·45·42·41·41·33', () => {
     const counts = c(125, 120, 14, 33);
     const k = suggestK1Bags(counts, 7, 1, ONLY);
     expect(k).toBe(1);
     const p = planBags(counts, 7, 1, k, ONLY);
-    expect(p.base).toBe(47);
-    expect(totals(p)).toEqual([47, 47, 47, 44, 37, 37, 33]);
+    expect(p.base).toBe(45);
+    expect(totals(p)).toEqual([45, 45, 45, 42, 41, 41, 33]);
     expect(p.bags.find((b) => b.kind === 'k1')!.items).toEqual(c(0, 0, 0, 33));
     expect(denomSum(p.bags.map((b) => b.items))).toEqual(counts);
   });
 
-  it('사례 3 채우기 모드: 1천원 담당도 기준−5까지 채움 → 41', () => {
+  it('사례 3 채우기 모드: 1천원 담당도 기준−5까지 채움 → 39', () => {
     const s = { ...S, oneKOnly: false };
     const counts = c(125, 120, 14, 33);
     const p = planBags(counts, 7, 1, suggestK1Bags(counts, 7, 1, s), s);
-    expect(p.base).toBe(45);
-    expect(p.bags.find((b) => b.kind === 'k1')!.total).toBe(41);
+    expect(p.base).toBe(44);
+    expect(p.bags.find((b) => b.kind === 'k1')!.total).toBe(39);
     expect(totals(p).reduce((a, b) => a + b, 0)).toBe(292);
   });
 
-  it('사례 4: 5만 178, 5천 12, 7명 → 30×5, 5천 담당 20·20', () => {
+  it('사례 4 (11/30 규칙: 1인당 6개라 5개 적게): 5만 178, 5천 12, 7명 → 29·29·28·28·28, 5천 담당 24·24', () => {
     const p = planBags(c(178, 0, 12, 0), 7, 0, 0, S);
-    expect(p.base).toBe(30);
-    expect(totals(p)).toEqual([30, 30, 30, 30, 30, 20, 20]);
-    expect(p.bags.filter((b) => b.kind === 'k5').map((b) => b.items)).toEqual([c(14, 0, 6, 0), c(14, 0, 6, 0)]);
+    expect(p.base).toBe(28);
+    expect(totals(p)).toEqual([29, 29, 28, 28, 28, 24, 24]);
+    expect(p.bags.filter((b) => b.kind === 'k5').map((b) => b.items)).toEqual([c(18, 0, 6, 0), c(18, 0, 6, 0)]);
   });
 
   it('사례 5: 5만 240, 5천 25, 6명, 인턴 1 → 48·48·48·45·38·38', () => {
@@ -120,5 +120,28 @@ describe('손 수정: 상대를 직접 고르기', () => {
     expect(down[0].m50).toBe(56);
     expect(down[2].m50).toBe(1);
     expect(adjust(rows, 0, 'm50', 1, 2)).toBeNull(); // 5만이 없는 사람에게서는 못 가져옴
+  });
+});
+
+describe('조장·부조장 규칙 (2026-11-30)', () => {
+  it('5천원 주머니 둘: 하나는 5만원, 다른 하나는 1만원으로 채운다 (5만117·1만148·5천12·1천95, 7명)', () => {
+    const counts = c(117, 148, 12, 95);
+    const p = planBags(counts, 7, 0, suggestK1Bags(counts, 7, 0, S), S);
+    const k5 = p.bags.filter((b) => b.kind === 'k5');
+    expect(k5.length).toBe(2);
+    expect(k5[0].items).toEqual(c(45, 0, 6, 0));
+    expect(k5[1].items).toEqual(c(0, 45, 6, 0));
+    expect(denomSum(p.bags.map((b) => b.items))).toEqual(denomSum([counts]));
+  });
+});
+
+describe('5천원 감소량: 1인당 개수 기준 (2026-11-30)', () => {
+  it('1인당 10개 이상이면 10개, 아니면 5개 적게', () => {
+    expect(fiveKLess(25, 2, S)).toBe(10); // 12.5개
+    expect(fiveKLess(20, 2, S)).toBe(10); // 10개
+    expect(fiveKLess(19, 2, S)).toBe(5); // 9.5개
+    expect(fiveKLess(12, 2, S)).toBe(5);
+    expect(fiveKLess(12, 1, S)).toBe(10);
+    expect(fiveKLess(8, 1, S)).toBe(5);
   });
 });

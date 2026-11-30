@@ -9,9 +9,9 @@ export type Counts = Record<Denom, number>;
 
 export interface Settings {
   internLess: number; // 인턴은 다른 사람보다 몇 개 적게 (기본 3)
-  fiveKThreshold: number; // 5천원이 이 개수를 넘으면 두 명이 나눔 (기본 10)
-  fiveKLessSmall: number; // 5천원이 기준 이하일 때 담당자 감소량 (기본 5)
-  fiveKLessLarge: number; // 5천원이 기준 초과일 때 담당자 감소량 (기본 10)
+  fiveKThreshold: number; // 기본 10. 1인당 5천원이 이 개수 이상이면 fiveKLessLarge, 적으면 fiveKLessSmall. 전체가 이 개수를 넘으면 기본 두 명이 나눔
+  fiveKLessSmall: number; // 1인당 5천원이 기준보다 적을 때 담당자 감소량 (기본 5)
+  fiveKLessLarge: number; // 1인당 5천원이 기준 이상일 때 담당자 감소량 (기본 10)
   oneKLess: number; // 1천원 담당자 감소량 (기본 5)
   oneKOnly: boolean; // true: 1천원 담당은 1천원만 한다. false(기본, 2026-11-18): 기준−5까지 다른 권종으로 채운다
 }
@@ -65,10 +65,19 @@ interface Spec {
   fixedK1?: number; // oneKOnly일 때 1천원 주머니의 고정 크기
 }
 
-function buildSpecs(counts: Counts, people: number, interns: number, k1Bags: number, s: Settings): Spec[] {
+/**
+ * 5천원 담당이 기준보다 몇 개 적게 받는지 (2026-11-30 규칙 변경).
+ * 1인당 맡는 5천원(전체 ÷ 담당 수)이 기준(10개) 이상이면 10개, 그보다 적으면 5개 적게.
+ */
+export function fiveKLess(k5: number, bags: number, s: Settings): number {
+  if (bags <= 0) return 0;
+  return k5 / bags >= s.fiveKThreshold ? s.fiveKLessLarge : s.fiveKLessSmall;
+}
+
+function buildSpecs(counts: Counts, people: number, interns: number, k1Bags: number, s: Settings, k5Bags?: number): Spec[] {
   const specs: Spec[] = [];
-  const k5n = Math.min(fiveKBagCount(counts.k5, s), people);
-  const k5Less = counts.k5 > s.fiveKThreshold ? s.fiveKLessLarge : s.fiveKLessSmall;
+  const k5n = counts.k5 > 0 ? Math.max(1, Math.min(k5Bags ?? fiveKBagCount(counts.k5, s), 2, people)) : 0;
+  const k5Less = fiveKLess(counts.k5, k5n, s);
   for (let i = 0; i < k5n; i++) specs.push({ kind: 'k5', less: k5Less });
   const k1n = Math.max(0, Math.min(k1Bags, people - specs.length));
   const k1Split = splitEven(counts.k1, k1n);
@@ -112,8 +121,8 @@ export function quotas(total: number, lesses: number[]): { base: number; q: numb
  * - 인턴: 5만·1만 주머니, 기준보다 internLess개 적게.
  * - 남은 5만·1만은 5만 → 1만 순서로 주머니에 차례로 부어 넣어 권종이 섞이는 주머니를 최소화.
  */
-export function planBags(counts: Counts, people: number, interns: number, k1Bags: number, s: Settings): BagPlan {
-  const specs = buildSpecs(counts, people, interns, k1Bags, s);
+export function planBags(counts: Counts, people: number, interns: number, k1Bags: number, s: Settings, k5Bags?: number): BagPlan {
+  const specs = buildSpecs(counts, people, interns, k1Bags, s, k5Bags);
   const n = specs.length;
   const items: Counts[] = specs.map(() => emptyCounts());
 
@@ -147,6 +156,16 @@ export function planBags(counts: Counts, people: number, interns: number, k1Bags
     items[i].k1 += take; pool.k1 -= take;
   });
 
+  // 5천원 주머니가 둘이면 조장·부조장 몫: 하나는 5만원으로, 다른 하나는 1만원으로 먼저 채운다.
+  // (각자 맡은 권종을 마무리해야 해서 둘이 같은 구성을 받으면 안 됨, 2026-11-30 규칙)
+  if (k5Idx.length === 2) {
+    const fills: [number, Denom][] = [[k5Idx[0], 'm50'], [k5Idx[1], 'm10']];
+    for (const [i, d] of fills) {
+      const take = Math.min(pool[d], room(i));
+      if (take > 0) { items[i][d] += take; pool[d] -= take; }
+    }
+  }
+
   // 나머지를 차례로 부어 넣기: 5만·1만 담당 → 인턴 → 5천 담당 → 1천 담당
   const fillOrder = [
     ...specs.map((sp, i) => (sp.kind === 'big' ? i : -1)),
@@ -171,13 +190,14 @@ export function planBags(counts: Counts, people: number, interns: number, k1Bags
  * oneKOnly: 1천원 담당 1인분이 (기준−5)에 가장 가까워지는 인원 (사례 2: 3명, 사례 3: 1명).
  * 채우기 모드: 1천원이 담당 정원 안에 다 들어가는 가장 적은 인원.
  */
-export function suggestK1Bags(counts: Counts, people: number, interns: number, s: Settings): number {
+export function suggestK1Bags(counts: Counts, people: number, interns: number, s: Settings, k5Bags?: number): number {
   if (counts.k1 <= 0) return 0;
-  const maxK = Math.max(1, people - fiveKBagCount(counts.k5, s) - 1);
+  const k5n = counts.k5 > 0 ? (k5Bags ?? fiveKBagCount(counts.k5, s)) : 0;
+  const maxK = Math.max(1, people - k5n - 1);
   let best = 1;
   let bestScore = Infinity;
   for (let k = 1; k <= maxK; k++) {
-    const plan = planBags(counts, people, interns, k, s);
+    const plan = planBags(counts, people, interns, k, s, k5Bags);
     const share = counts.k1 / k;
     if (s.oneKOnly) {
       const score = Math.abs(share - (plan.base - s.oneKLess));

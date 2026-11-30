@@ -44,13 +44,20 @@ export function drawResult(rows: ResultRow[], counts: Counts, date: Date): HTMLC
   for (const r of rows) {
     box(r.items.k5 || r.items.k1 ? '#fff4e8' : '#f6f7f9');
     g.textAlign = 'left'; g.fillStyle = '#1b1f2a'; g.font = `700 24px ${FONT}`;
-    g.fillText(r.name, pad + 14, cy(), nameW - (r.intern ? 70 : 20));
-    if (r.intern) {
-      const nw = Math.min(g.measureText(r.name).width, nameW - 70);
-      const tx = pad + 14 + nw + 8;
-      g.fillStyle = '#ffe8b3'; g.beginPath(); g.roundRect(tx, cy() - 13, 50, 26, 13); g.fill();
-      g.fillStyle = '#7a5200'; g.font = `700 15px ${FONT}`; g.textAlign = 'center';
-      g.fillText('인턴', tx + 25, cy());
+    const tags: [string, string, string][] = [];
+    if (r.role === 'leader') tags.push(['조장', '#1f5fa8', '#fff']);
+    if (r.role === 'sub') tags.push(['부조장', '#e8f0fa', '#1f5fa8']);
+    if (r.intern) tags.push(['인턴', '#ffe8b3', '#7a5200']);
+    const tagW = (t: string) => (t.length === 3 ? 66 : 50);
+    const tagsW = tags.reduce((a, [t]) => a + tagW(t) + 6, 0);
+    g.fillText(r.name, pad + 14, cy(), nameW - 20 - tagsW);
+    let tx = pad + 14 + Math.min(g.measureText(r.name).width, nameW - 20 - tagsW) + 8;
+    for (const [t, bg, fg] of tags) {
+      const w = tagW(t);
+      g.fillStyle = bg; g.beginPath(); g.roundRect(tx, cy() - 13, w, 26, 13); g.fill();
+      g.fillStyle = fg; g.font = `700 15px ${FONT}`; g.textAlign = 'center';
+      g.fillText(t, tx + w / 2, cy());
+      g.textAlign = 'left'; tx += w + 6;
     }
     g.textAlign = 'right';
     DENOMS.forEach((d, i) => {
