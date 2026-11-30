@@ -106,6 +106,12 @@ button { cursor: pointer; }
 .person.on { border-color: var(--blue); background: var(--blue-soft); }
 .tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
 .tag.intern { background: var(--intern); color: var(--intern-ink); }
+.tag.role { background: var(--blue-soft); color: var(--blue); }
+.tag.role.leader { background: var(--blue); color: #fff; }
+.tr .nm .tags { display: flex; gap: 3px; flex-wrap: wrap; }
+.toggle.role { padding: 0 12px; min-width: 64px; justify-content: center; }
+.toggle.role.on { background: var(--blue-soft); color: var(--blue); }
+.toggle.role.leader { background: var(--blue); color: #fff; }
 .tag.owner { background: var(--ok); color: var(--ok-ink); }
 
 .mode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--chip); border-radius: 14px; padding: 4px; margin-bottom: 10px; }

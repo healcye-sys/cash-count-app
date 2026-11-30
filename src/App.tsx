@@ -1,10 +1,10 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import {
-  adjust, Bag, Counts, Denom, DENOM_LABEL, DENOMS, emptyCounts, fiveKBagCount, planBags, planEven, Settings,
+  adjust, Bag, Counts, Denom, DENOM_LABEL, DENOMS, emptyCounts, fiveKBagCount, fiveKLess, planBags, planEven, Settings,
   suggestK1Bags, sumCounts,
 } from './calc';
 import {
-  HistoryEntry, loadHistory, loadLastPicked, loadRoster, loadSettings, newId, Person, ResultRow, saveHistory,
+  HistoryEntry, ROLE_LABEL, Role, loadHistory, loadLastPicked, loadRoster, loadSettings, newId, Person, ResultRow, saveHistory,
   saveLastPicked, saveRoster, saveSettings,
 } from './storage';
 import { saveResultImage } from './resultImage';
@@ -23,6 +23,7 @@ export default function App() {
   const [picked, setPicked] = useState<string[]>(loadLastPicked);
   const [mode, setMode] = useState<Mode>('bags');
   const [k1Bags, setK1Bags] = useState(0);
+  const [k5Bags, setK5Bags] = useState(0);
   const [owners, setOwners] = useState<Record<string, string>>({}); // bagId -> personId
   const [rows, setRows] = useState<ResultRow[]>([]);
   const [openHistory, setOpenHistory] = useState<HistoryEntry | null>(null);
@@ -38,7 +39,9 @@ export default function App() {
 
   const goAssign = () => {
     const n = team.length;
-    setK1Bags(suggestK1Bags(counts, n, interns, settings));
+    const k5n = fiveKBagCount(counts.k5, settings);
+    setK5Bags(k5n);
+    setK1Bags(suggestK1Bags(counts, n, interns, settings, k5n));
     setOwners({});
     setMode(counts.k5 > 0 || counts.k1 === 0 ? 'bags' : 'even');
     setScreen('assign');
@@ -46,13 +49,13 @@ export default function App() {
 
   const finishBags = (bags: Bag[]) => {
     const byPerson = Object.fromEntries(Object.entries(owners).map(([b, p]) => [p, b]));
-    setRows(team.map((p) => ({ name: p.name, intern: p.intern, items: { ...bags.find((b) => b.id === byPerson[p.id])!.items } })));
+    setRows(team.map((p) => ({ name: p.name, intern: p.intern, role: p.role, items: { ...bags.find((b) => b.id === byPerson[p.id])!.items } })));
     setScreen('result');
   };
 
   const finishEven = () => {
     const res = planEven(counts, team.map((p) => p.intern), settings);
-    setRows(team.map((p, i) => ({ name: p.name, intern: p.intern, items: res[i] })));
+    setRows(team.map((p, i) => ({ name: p.name, intern: p.intern, role: p.role, items: res[i] })));
     setScreen('result');
   };
 
@@ -72,7 +75,8 @@ export default function App() {
         onBack={() => setScreen('input')} onNext={goAssign} onRoster={() => setScreen('roster')} />;
     case 'assign':
       return <AssignScreen counts={counts} team={team} interns={interns} settings={settings} mode={mode} setMode={setMode}
-        k1Bags={k1Bags} setK1Bags={(k) => { setK1Bags(k); setOwners({}); }} owners={owners} setOwners={setOwners}
+        k1Bags={k1Bags} setK1Bags={(k) => { setK1Bags(k); setOwners({}); }}
+        k5Bags={k5Bags} setK5Bags={(k) => { setK5Bags(k); setK1Bags(suggestK1Bags(counts, team.length, interns, settings, k)); setOwners({}); }} owners={owners} setOwners={setOwners}
         onBack={() => setScreen('people')} onBags={finishBags} onEven={finishEven} />;
     case 'result':
       return <ResultScreen counts={counts} rows={rows} setRows={setRows} onBack={() => setScreen('assign')} onSave={save} />;
@@ -120,6 +124,10 @@ function DownloadIcon() {
       <rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.8" /><path d="M21 16l-5-5-9 9" />
     </svg>
   );
+}
+
+function Tags({ intern, role }: { intern?: boolean; role?: Role }) {
+  return <>{role && <span className={`tag role ${role}`}>{ROLE_LABEL[role]}</span>}{intern && <span className="tag intern">인턴</span>}</>;
 }
 
 const itemsText = (c: Counts) => DENOMS.filter((d) => c[d] > 0).map((d) => `${DENOM_LABEL[d]} ${c[d]}`).join(' · ') || '없음';
@@ -174,7 +182,7 @@ function InputScreen({ counts, setCounts, settings, onNext, onRoster, onHistory,
       <div className="total-bar"><span className="label">전체</span><span className="num">{total}<span className="unit">개</span></span></div>
       {counts.k5 > 0 && (
         <p className="note warm">
-          5천원이 {counts.k5}개라 {k5Bags === 2 ? `${settings.fiveKThreshold}개를 넘어서 두 명이 나누고, 각자 ${settings.fiveKLessLarge}개 적게` : `한 명이 다 맡고 ${settings.fiveKLessSmall}개 적게`} 받아요.
+          5천원 {counts.k5}개를 {k5Bags}명이 나누면 1인당 {Math.round((counts.k5 / k5Bags) * 10) / 10}개라, 5천원 담당은 {fiveKLess(counts.k5, k5Bags, settings)}개 적게 받아요. (맡을 사람 수는 다음 화면에서 바꿀 수 있어요)
         </p>
       )}
       <div className="grow" />
@@ -214,7 +222,7 @@ function PeopleScreen({ roster, headcount, setHeadcount, picked, setPicked, onBa
         <div className="grid2">
           {roster.map((p) => (
             <button key={p.id} className={`person ${valid.includes(p.id) ? 'on' : ''}`} aria-pressed={valid.includes(p.id)} onClick={() => toggle(p.id)}>
-              <span>{p.name}</span>{p.intern && <span className="tag intern">인턴</span>}
+              <span>{p.name}</span><Tags intern={p.intern} role={p.role} />
             </button>
           ))}
         </div>
@@ -231,13 +239,13 @@ function PeopleScreen({ roster, headcount, setHeadcount, picked, setPicked, onBa
 
 /* ---------- 3. 주머니 연결 ---------- */
 
-function AssignScreen({ counts, team, interns, settings, mode, setMode, k1Bags, setK1Bags, owners, setOwners, onBack, onBags, onEven }: {
+function AssignScreen({ counts, team, interns, settings, mode, setMode, k1Bags, setK1Bags, k5Bags, setK5Bags, owners, setOwners, onBack, onBags, onEven }: {
   counts: Counts; team: Person[]; interns: number; settings: Settings; mode: Mode; setMode: (m: Mode) => void;
-  k1Bags: number; setK1Bags: (k: number) => void; owners: Record<string, string>; setOwners: (o: Record<string, string>) => void;
+  k1Bags: number; setK1Bags: (k: number) => void; k5Bags: number; setK5Bags: (k: number) => void; owners: Record<string, string>; setOwners: (o: Record<string, string>) => void;
   onBack: () => void; onBags: (bags: Bag[]) => void; onEven: () => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
-  const plan = useMemo(() => planBags(counts, team.length, interns, k1Bags, settings), [counts, team.length, interns, k1Bags, settings]);
+  const plan = useMemo(() => planBags(counts, team.length, interns, k1Bags, settings, k5Bags), [counts, team.length, interns, k1Bags, settings, k5Bags]);
   const bagOf = (pid: string) => plan.bags.find((b) => owners[b.id] === pid);
   const done = plan.bags.every((b) => owners[b.id]);
   const maxK1 = Math.max(1, team.length - plan.k5Bags - 1);
@@ -259,12 +267,21 @@ function AssignScreen({ counts, team, interns, settings, mode, setMode, k1Bags, 
     const free = team.filter((p) => !Object.values(next).includes(p.id));
     const openBags = plan.bags.filter((b) => !next[b.id]);
     const take = (pred: (p: Person) => boolean) => { const i = free.findIndex(pred); return i >= 0 ? free.splice(i, 1)[0] : undefined; };
+    // 5천원 주머니: 조장(5만원 마무리) → 첫째, 부조장(1만원 마무리) → 둘째
+    const k5Open = openBags.filter((x) => x.kind === 'k5');
+    const order: Role[] = ['leader', 'sub'];
+    k5Open.forEach((b, j) => {
+      const want = order[j] ?? 'sub';
+      const p = take((x) => x.role === want) ?? take((x) => !!x.role);
+      if (p) next[b.id] = p.id;
+    });
     for (const b of openBags.filter((x) => x.kind === 'intern')) { const p = take((x) => x.intern) ?? take(() => true); if (p) next[b.id] = p.id; }
-    for (const b of openBags.filter((x) => x.kind !== 'intern')) { const p = take((x) => !x.intern) ?? take(() => true); if (p) next[b.id] = p.id; }
+    for (const b of openBags.filter((x) => x.kind !== 'intern' && !next[x.id])) { const p = take((x) => !x.intern) ?? take(() => true); if (p) next[b.id] = p.id; }
     setOwners(next);
     setSelected(null);
   };
 
+  const leaderBag = plan.bags.find((b) => b.kind === 'k5')?.id;
   const mismatch = plan.bags.some((b) => owners[b.id] && b.kind === 'intern' && !team.find((p) => p.id === owners[b.id])?.intern);
   const hint = selected ? `${team.find((p) => p.id === selected)?.name} 님에게 줄 주머니를 눌러 주세요.`
     : '사람을 누른 다음 주머니를 누르면 연결돼요. 연결된 주머니를 다시 누르면 풀려요.';
@@ -285,6 +302,16 @@ function AssignScreen({ counts, team, interns, settings, mode, setMode, k1Bags, 
         </>
       ) : (
         <>
+          {counts.k5 > 0 && (
+            <div className="k1-ctl">
+              <span>5천원 맡을 사람</span>
+              <div className="stepper">
+                <button aria-label="5천원 담당 줄이기" onClick={() => setK5Bags(1)} disabled={k5Bags <= 1}>−</button>
+                <strong>{k5Bags}</strong>
+                <button aria-label="5천원 담당 늘리기" onClick={() => setK5Bags(2)} disabled={k5Bags >= 2 || team.length < 3}>+</button>
+              </div>
+            </div>
+          )}
           {counts.k1 > 0 && (
             <div className="k1-ctl">
               <span>1천원 맡을 사람</span>
@@ -303,7 +330,7 @@ function AssignScreen({ counts, team, interns, settings, mode, setMode, k1Bags, 
                 const isSel = selected === p.id;
                 return (
                   <button key={p.id} className={`slot ${bag ? 'has' : ''} ${isSel ? 'sel' : ''}`} aria-pressed={isSel} onClick={() => setSelected(isSel ? null : p.id)}>
-                    <span className="name">{p.name}{p.intern && <span className="tag intern">인턴</span>}</span>
+                    <span className="name">{p.name}<Tags intern={p.intern} role={p.role} /></span>
                     {bag ? <span className="got"><BagIcon size={18} fill="#D9DDE3" stroke="#9AA1AD" />{bag.total}개</span> : <span className="sub">{isSel ? '주머니를 눌러 주세요' : '비어 있음'}</span>}
                   </button>
                 );
@@ -320,6 +347,7 @@ function AssignScreen({ counts, team, interns, settings, mode, setMode, k1Bags, 
                       <span className="num">{b.total}<small>개</small></span>
                       <span className="tags">
                         {b.kind === 'intern' && <span className="tag intern">인턴</span>}
+                        {b.kind === 'k5' && plan.k5Bags === 2 && <span className={`tag role ${b.id === leaderBag ? 'leader' : 'sub'}`}>{b.id === leaderBag ? '조장' : '부조장'}</span>}
                         {owner && <span className="tag owner">{owner.name}</span>}
                       </span>
                     </span>
@@ -355,7 +383,7 @@ function ResultTable({ rows, sel, onCell }: { rows: ResultRow[]; sel?: { r: numb
       <div className="tr head"><span>이름</span>{DENOMS.map((d) => <span key={d} className="r">{DENOM_LABEL[d]}</span>)}<span className="r">합계</span></div>
       {rows.map((row, i) => (
         <div key={i} className={`tr ${row.items.k5 || row.items.k1 ? 'warm' : ''}`}>
-          <span className="nm"><span>{row.name}</span>{row.intern && <span className="tag intern">인턴</span>}</span>
+          <span className="nm"><span>{row.name}</span><span className="tags"><Tags intern={row.intern} role={row.role} /></span></span>
           {DENOMS.map((d) => onCell ? (
             <button key={d} className={`cell ${row.items[d] ? '' : 'zero'} ${sel && sel.r === i && sel.d === d ? 'sel' : ''}`}
               aria-label={`${row.name} ${DENOM_LABEL[d]} ${row.items[d]}개, 눌러서 고치기`} onClick={() => onCell(i, d)}>{row.items[d]}</button>
@@ -431,6 +459,8 @@ function ResultScreen({ counts, rows, setRows, onBack, onSave }: {
 
 /* ---------- 사람 목록 ---------- */
 
+const nextRole = (r?: Role): Role | undefined => (r === undefined ? 'leader' : r === 'leader' ? 'sub' : undefined);
+
 function RosterScreen({ roster, setRoster, settings, onBack }: { roster: Person[]; setRoster: (r: Person[]) => void; settings: Settings; onBack: () => void }) {
   const [name, setName] = useState('');
   const add = () => {
@@ -442,13 +472,17 @@ function RosterScreen({ roster, setRoster, settings, onBack }: { roster: Person[
   return (
     <div className="screen">
       <Top title="함께 일하는 사람" onBack={onBack} />
-      <p className="lead">인턴은 다른 사람보다 {settings.internLess}개 적게 받아요. 사람이 바뀌면 여기서만 고치면 됩니다.</p>
+      <p className="lead">역할 버튼을 누를 때마다 조장 → 부조장 → 없음으로 바뀌어요. 인턴은 다른 사람보다 {settings.internLess}개 적게 받아요.</p>
       <div className="list">
         {roster.length === 0 && <div className="empty">아래에 이름을 넣고 추가를 눌러 주세요.</div>}
         {roster.map((p) => (
           <div key={p.id} className="item">
             <span className="main">{p.name}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button className={`toggle role ${p.role ?? ''} ${p.role ? 'on' : ''}`} aria-label={`${p.name} 역할: ${p.role ? ROLE_LABEL[p.role] : '없음'}. 누르면 바뀜`}
+                onClick={() => setRoster(roster.map((x) => (x.id === p.id ? { ...x, role: nextRole(x.role) } : x)))}>
+                {p.role ? ROLE_LABEL[p.role] : '역할'}
+              </button>
               <button className={`toggle ${p.intern ? 'on' : ''}`} aria-pressed={p.intern} aria-label={`${p.name} 인턴`}
                 onClick={() => setRoster(roster.map((x) => (x.id === p.id ? { ...x, intern: !x.intern } : x)))}>
                 <span className="knob" />인턴
@@ -486,9 +520,9 @@ function SettingsScreen({ settings, setSettings, onBack }: { settings: Settings;
       <Top title="나누는 규칙" onBack={onBack} />
       <p className="lead">기본값은 엄마 규칙이에요. 현장에서 숫자가 바뀔 때만 고치세요.</p>
       <div className="section">5천원</div>
-      {num('fiveKThreshold', '두 명이 나누는 기준', '5천원이 이 개수를 넘으면 두 명이 나눠요')}
-      {num('fiveKLessSmall', '기준 이하일 때', '5천원 담당이 몇 개 적게 받을지')}
-      {num('fiveKLessLarge', '기준을 넘을 때', '5천원 담당이 몇 개 적게 받을지')}
+      {num('fiveKThreshold', '기준 개수', `1인당 5천원이 이 개수 이상이면 ${settings.fiveKLessLarge}개, 적으면 ${settings.fiveKLessSmall}개 적게. 전체가 이 개수를 넘으면 처음엔 두 명이 나눠요`)}
+      {num('fiveKLessSmall', '1인당 기준보다 적을 때', '5천원 담당이 몇 개 적게 받을지')}
+      {num('fiveKLessLarge', '1인당 기준 이상일 때', '5천원 담당이 몇 개 적게 받을지')}
       <div className="section">1천원</div>
       <div className="setting">
         <span className="txt">1천원 담당은 1천원만<small>끄면 기준보다 {settings.oneKLess}개 적게까지 다른 권종으로 채워요</small></span>
